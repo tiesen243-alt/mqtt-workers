@@ -18,11 +18,11 @@ export const ProvisionDeviceResponse = Schema.Struct({
   tenantId: Schema.String
 });
 
-export const HealthEndpoint = HttpApiEndpoint.get("health", "/health", {
+export const HealthEndpoint = HttpApiEndpoint.get("health", "/api/health", {
   success: HealthResponse
 });
 
-export const ProvisionDeviceEndpoint = HttpApiEndpoint.post("provision", "/devices", {
+export const ProvisionDeviceEndpoint = HttpApiEndpoint.post("provision", "/api/devices", {
   payload: CreateDevicePayload,
   success: ProvisionDeviceResponse
 });
@@ -30,4 +30,4 @@ export const ProvisionDeviceEndpoint = HttpApiEndpoint.post("provision", "/devic
 export const Api = HttpApi.make("mqtt-workers").add(
   HttpApiGroup.make("system").add(HealthEndpoint),
   HttpApiGroup.make("devices").add(ProvisionDeviceEndpoint)
-).prefix("/api");
+);
