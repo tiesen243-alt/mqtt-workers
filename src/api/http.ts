@@ -1,0 +1,36 @@
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
+import { AuthenticationLive } from "@/api/authentication";
+import { Api } from "@/api/contract";
+import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
+import { DatabaseLive } from "@/database/database";
+
+const SystemHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
+  handlers.handle("health", () =>
+    Effect.succeed({ status: "ok" as const, service: "mqtt-workers" })
+  )
+);
+
+const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
+  handlers.handle("provision", Effect.fn(function* ({ payload }) {
+    const provision = yield* ProvisionDevice;
+    return yield* provision.execute(payload);
+  }))
+).pipe(
+  Layer.provide([
+    AuthenticationLive,
+    ProvisionDeviceLive.pipe(Layer.provide(DatabaseLive))
+  ])
+);
+
+const ApiLayer = HttpApiBuilder.layer(Api).pipe(
+  Layer.provide([SystemHandlers, DeviceHandlers])
+);
+
+const { handler } = HttpRouter.toWebHandler(
+  ApiLayer.pipe(Layer.provide(HttpServer.layerServices))
+);
+
+export const apiHandler = (request: Request): Promise<Response> =>
+  handler(request, {} as never);
