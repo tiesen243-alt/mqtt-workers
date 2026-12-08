@@ -33,7 +33,7 @@ Install dependencies and generate `bun.lock`:
 vp install
 ```
 
-Commit `bun.lock` after installation. Source imports use the `@/*` alias mapped to `src/*` in TypeScript and Vite+.
+Commit `bun.lock` after installation. Source imports use the `@/*` alias declared in `tsconfig.json`; Vite+ resolves it through `resolve.tsconfigPaths: true` in `vite.config.ts`.
 
 Useful commands:
 
