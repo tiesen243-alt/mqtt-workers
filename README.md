@@ -17,7 +17,7 @@ flowchart TD
     Repo --> D1[(Cloudflare D1)]
     DO --> DOSQL[(Durable Object SQLite)]
     DO <-->|WebSocket| Client
-    KV[(Cloudflare KV)] -. configured for future cache/config use .- Worker
+    KV[(Cloudflare KV)] -. "configured for future cache/config use" .-> Worker
 ```
 
 ### Request flow
