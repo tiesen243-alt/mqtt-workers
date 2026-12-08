@@ -33,4 +33,4 @@ const { handler } = HttpRouter.toWebHandler(
 );
 
 export const apiHandler = (request: Request): Promise<Response> =>
-  handler(request);
+  handler(request, {} as never);
