@@ -23,7 +23,7 @@ src/
 │       └── codec.test.ts            # Codec tests
 ├── database/
 │   ├── database.ts                  # D1 / Drizzle Effect service
-│   ├── repositories/                # Persistence adapters
+│   ├── repositories/                # Persistence services
 │   └── schema/                       # Drizzle SQLite schema
 └── shared/
     └── crypto.ts                    # Small platform-crypto helpers
@@ -35,7 +35,7 @@ vite.config.ts                        # Vite+ and Cloudflare plugin
 tsconfig.json                         # Strict TypeScript and @/* path mapping
 ```
 
-Keep protocol code in `broker/mqtt`, orchestration in application use cases, persistence behind database services/repositories, and HTTP transport concerns in `api`.
+Keep protocol parsing in `broker/mqtt`, WebSocket/session lifecycle in `broker/broker.do.ts`, HTTP transport concerns in `api`, and application orchestration in use cases.
 
 ## Runtime and system design
 
@@ -44,7 +44,7 @@ Keep protocol code in `broker/mqtt`, orchestration in application use cases, per
 - `BrokerDO` owns the WebSocket lifecycle and MQTT connection state. Use Cloudflare Durable Object APIs and WebSocket hibernation rather than introducing a separate server runtime.
 - MQTT framing and field parsing belong in the codec. Validate untrusted packet lengths, flags, fields and protocol state before acting on them.
 - HTTP contracts are defined with Effect HTTP API. Reusable authentication belongs in middleware; handlers should contain application orchestration, not duplicate credential checks.
-- Application use cases depend on service contracts. D1 / Drizzle details stay in database adapters.
+- Use Effect services as application dependencies. Keep Drizzle queries out of HTTP handlers and broker transport code. The current provisioning use case accesses the `Database` service directly; for new persistence-heavy use cases, prefer a focused repository service so application logic does not depend on Drizzle schema/query details.
 - D1 is SQLite. Keep schema definitions in `src/database/schema` and migrations in `drizzle/`. Do not introduce PostgreSQL-specific types or drivers.
 - Cloudflare bindings are declared in `cloudflare.config.ts`. Generate their types with `cf workers types` and import runtime bindings from `cloudflare:workers`.
 
