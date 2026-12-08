@@ -1,10 +1,12 @@
-import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
-import { HttpApiBuilder } from "effect/http-api";
-import { AuthenticationLive } from "@/api/authentication";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import { Authentication } from "@/api/authentication";
 import { Api } from "@/api/contract";
-import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
-import { DatabaseLive } from "@/database/database";
+import { ProvisionDevice } from "@/application/devices/provision-device";
+import { Database } from "@/database/database";
 
 const SystemHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
   handlers.handle("health", () =>
@@ -19,8 +21,8 @@ const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
   }))
 ).pipe(
   Layer.provide([
-    AuthenticationLive,
-    ProvisionDeviceLive.pipe(Layer.provide(DatabaseLive))
+    Authentication.layer,
+    ProvisionDevice.layer.pipe(Layer.provide(Database.layer))
   ])
 );
 
