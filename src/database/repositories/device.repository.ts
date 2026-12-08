@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from "effect";
 import { eq } from "drizzle-orm";
-import { Database } from "../database";
-import { devices } from "../schema";
-import { sha256Hex, constantTimeEqual } from "../../shared/crypto";
+import { Database } from "@/database/database";
+import { devices } from "@/database/schema";
+import { sha256Hex, constantTimeEqual } from "@/shared/crypto";
 
 export interface DevicePrincipal {
   readonly tenantId: string;
