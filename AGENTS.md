@@ -49,8 +49,9 @@ vp run db:generate
 
 ## TypeScript and imports
 
-- Use the `@/*` alias for imports from `src/*`; keep its mapping synchronized between `vite.config.ts` and `tsconfig.json`.
-- Do not add `compilerOptions.baseUrl`: the Vite+ type-aware checker does not support it. TypeScript resolves `paths` relative to the config file without it.
+- Use the `@/*` alias for imports from `src/*`. Declare the mapping once in `tsconfig.json` under `compilerOptions.paths` with a relative target such as `"./src/*"`.
+- Enable `resolve.tsconfigPaths: true` in `vite.config.ts` so Vite+ resolves aliases from the TypeScript config. Do not duplicate the alias with a manual `resolve.alias` mapping.
+- Do not add `compilerOptions.baseUrl`; it is unnecessary for this project and the Vite+ type-aware checker rejects it.
 - Keep strict typing. Avoid `any`, broad type assertions, and handwritten platform interfaces; when a platform type is missing, regenerate types and investigate the source of the mismatch first.
 - Prefer named exports and explicit return types at public boundaries where they improve clarity.
 
