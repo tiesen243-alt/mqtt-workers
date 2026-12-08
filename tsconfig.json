@@ -9,7 +9,6 @@
     "verbatimModuleSyntax": true,
     "types": ["@cloudflare/workers-types"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"]
     }
