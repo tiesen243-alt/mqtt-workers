@@ -1,6 +1,11 @@
 import { env } from "cloudflare:workers";
-import { Context, Effect, Layer, Redacted, Schema } from "effect";
-import { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
+import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import { constantTimeEqual } from "@/shared/crypto";
 
 export class Authenticated extends Context.Service<
@@ -20,24 +25,24 @@ export class Authentication extends HttpApiMiddleware.Service<
 >()("api/Authentication", {
   security: { bearer: HttpApiSecurity.bearer },
   error: Unauthorized
-}) {}
+}) {
+  public static readonly layer = Layer.effect(
+    this,
+    Effect.succeed(
+      this.of({
+        bearer: Effect.fn(function* (httpEffect, { credential }) {
+          const expected = env.PROVISIONING_API_KEY;
+          const actual = Redacted.value(credential);
 
-export const AuthenticationLive = Layer.effect(
-  Authentication,
-  Effect.succeed(
-    Authentication.of({
-      bearer: Effect.fn(function* (httpEffect, { credential }) {
-        const expected = env.PROVISIONING_API_KEY;
-        const actual = Redacted.value(credential);
+          if (!expected || !actual || !constantTimeEqual(actual, expected)) {
+            return yield* new Unauthorized({ message: "Invalid bearer token" });
+          }
 
-        if (!expected || !actual || !constantTimeEqual(actual, expected)) {
-          return yield* new Unauthorized({ message: "Invalid bearer token" });
-        }
-
-        return yield* Effect.provideService(httpEffect, Authenticated, {
-          scope: "device:provision"
-        });
+          return yield* Effect.provideService(httpEffect, Authenticated, {
+            scope: "device:provision"
+          });
+        })
       })
-    })
-  )
-);
+    )
+  );
+}
