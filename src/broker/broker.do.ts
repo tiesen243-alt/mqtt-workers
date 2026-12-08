@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { decodeConnect, decodePacket, encodePacket } from "./mqtt/codec";
+import { decodeConnect, decodePacket, encodePacket } from "@/broker/mqtt/codec";
 
 interface Attachment {
   tenantId: string;
