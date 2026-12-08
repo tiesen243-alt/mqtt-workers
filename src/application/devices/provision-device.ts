@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect";
-import { devices } from "../../database/schema";
-import { Database } from "../../database/database";
-import { randomToken, sha256Hex } from "../../shared/crypto";
+import { devices } from "@/database/schema";
+import { Database } from "@/database/database";
+import { randomToken, sha256Hex } from "@/shared/crypto";
 
 export class ProvisionDevice extends Context.Service<ProvisionDevice, {
   readonly execute: (input: { tenantId: string; name: string }) => Effect.Effect<{
@@ -9,13 +9,13 @@ export class ProvisionDevice extends Context.Service<ProvisionDevice, {
     secret: string;
     name: string;
     tenantId: string;
-  }, Error>
+  }, never>
 }>()("ProvisionDevice") {}
 
 export const ProvisionDeviceLive = Layer.effect(ProvisionDevice, Effect.gen(function* () {
   const { db } = yield* Database;
   return ProvisionDevice.of({
-    execute: (input) => Effect.gen(function* () {
+    execute: (input) => Effect.orDie(Effect.gen(function* () {
       const id = `dev_${randomToken(12)}`;
       const secret = randomToken(32);
       const now = Date.now();
@@ -33,6 +33,6 @@ export const ProvisionDeviceLive = Layer.effect(ProvisionDevice, Effect.gen(func
         updatedAt: now
       });
       return { id, secret, name: input.name, tenantId: input.tenantId };
-    })
+    }))
   });
 }));
