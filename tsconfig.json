@@ -10,7 +10,7 @@
     "types": ["@cloudflare/workers-types"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": [
