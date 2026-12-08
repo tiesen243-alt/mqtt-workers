@@ -1,77 +1,179 @@
 # AGENTS.md
 
-## Project overview
+## Project
 
-This repository is an early-stage Cloudflare-native MQTT 3.1.1 over WebSocket starter. It is a scaffold, not a production-ready MQTT broker. Preserve that distinction in code, documentation, tests, and reviews.
+Cloudflare-native MQTT 3.1.1 over WebSocket platform, built with Workers, Durable Objects, D1, Effect v4, and Drizzle.
 
-## Toolchain
+Keep the implementation aligned with the architecture below. Do not introduce new layers, frameworks, abstractions, or dependencies without a concrete need.
 
-- Use Bun for package management and Vite+ (`vp`) for project tasks.
-- Use the Cloudflare `cf` CLI for local development, type generation, builds, migrations, and deployment. Do not introduce Wrangler commands or configuration unless the maintainer explicitly asks.
-- The Cloudflare config loader requires Node.js >=22.18.0. Follow `.node-version`.
-- Install dependencies with `vp install`; commit the generated `bun.lock` when dependency state changes.
-- Prefer existing pinned versions. Do not casually upgrade Effect, Drizzle, Vite+, the Cloudflare plugin, or `cf`.
+## Project structure
 
-## Important commands
+```text
+src/
+├── index.ts                         # Worker entrypoint and request dispatch
+├── api/
+│   ├── contract.ts                  # Effect HTTP API schemas, endpoints, groups
+│   ├── http.ts                      # HTTP API handlers and layer composition
+│   └── authentication.ts            # Reusable API authentication middleware
+├── application/
+│   └── devices/
+│       └── provision-device.ts      # Device provisioning use case
+├── broker/
+│   ├── broker.do.ts                 # Tenant-scoped MQTT WebSocket Durable Object
+│   └── mqtt/
+│       ├── codec.ts                 # MQTT packet encoding/decoding
+│       └── codec.test.ts            # Codec tests
+├── database/
+│   ├── database.ts                  # D1 + Drizzle service
+│   ├── repositories/                # Persistence adapters
+│   └── schema/                      # SQLite/Drizzle schema
+└── shared/
+    └── crypto.ts                    # Shared cryptographic primitives
 
-```sh
-vp install
-vp run typecheck
-vp check
-vp test
-vp run build
-vp run dev
-vp run db:generate
+drizzle/                             # Generated SQL migrations
+cloudflare.config.ts                 # Worker, Durable Object and binding config
+drizzle.config.ts                    # Drizzle Kit config
 ```
 
-- `vp run typecheck` generates Cloudflare binding declarations with `cf workers types`, then runs `vp check --no-fmt`. Do not add `--no-lint`: Vite+ runs the configured type-aware checks through its lint/check pipeline, and disabling lint also disables type checking.
-- `vp check` runs the configured format, lint, and type-check pipeline.
-- Run the narrowest relevant checks while iterating, then run the full applicable checks before reporting completion.
-- Do not claim a command, test, build, or deployment succeeded unless it was actually run and its result inspected.
-- Do not deploy as part of ordinary implementation or validation unless explicitly requested.
+Keep this separation:
 
-## Architecture and conventions
+- `api` describes and serves the HTTP interface. It must not contain persistence logic.
+- `application` contains use cases and coordinates domain operations through services/repositories.
+- `database` owns Drizzle schemas, D1 access, and repository implementations.
+- `broker` owns WebSocket lifecycle, MQTT protocol handling, and broker-local state.
+- `shared` contains small cross-cutting primitives, not application-specific business logic.
 
-- Keep the Worker entrypoint in `src/index.ts`; route `/api/*` to the Effect HTTP API and MQTT WebSocket traffic to the Durable Object.
-- Use Effect v4 APIs and imports from the current `effect`, `effect/http`, and `effect/http-api` packages. Do not copy examples from Effect v3 or older APIs. Check installed package types/docs when an API is uncertain.
-- Define HTTP contracts with `HttpApi` / `HttpApiGroup` / `HttpApiEndpoint`, implement handlers with `HttpApiBuilder`, and use Effect layers for dependencies.
-- Authentication and other cross-cutting request concerns belong in reusable Effect HTTP API middleware, not duplicated inline in route handlers.
-- Keep application use cases independent of Cloudflare and Drizzle implementation details. Put persistence behind repositories/ports.
-- Use Drizzle schema and migrations for D1. D1 is SQLite; do not add PostgreSQL-specific column types, drivers, SQL, or assumptions.
-- Keep MQTT protocol parsing/encoding isolated under `src/broker/mqtt`. Validate packet lengths, flags, and protocol state before acting on client data.
+## System design
 
-## Cloudflare bindings and generated types
+### Request routing
 
-- Generate binding types with `cf workers types`; do not hand-maintain an `Env` interface or duplicate generated binding declarations.
-- Import runtime bindings from `cloudflare:workers` (for example, `import { env } from "cloudflare:workers"`).
-- Treat `.cloudflare/types` as generated output. Do not edit generated declarations manually.
-- Durable Objects must use the current Cloudflare class/runtime APIs and the configured exports in `cloudflare.config.ts`.
+`src/index.ts` is the single Worker entrypoint:
 
-## TypeScript and imports
+1. `/api/*` is dispatched to the Effect HTTP API handler.
+2. `/mqtt/:tenantId` requires a WebSocket upgrade and is forwarded to the tenant's `BrokerDO`.
+3. The Durable Object ID is derived from `tenant:<tenantId>`, so connections for one tenant reach the same Durable Object instance.
+4. Other paths return 404.
 
-- Use the `@/*` alias for imports from `src/*`. Declare the mapping once in `tsconfig.json` under `compilerOptions.paths` with a relative target such as `"./src/*"`.
-- Enable `resolve.tsconfigPaths: true` in `vite.config.ts` so Vite+ resolves aliases from the TypeScript config. Do not duplicate the alias with a manual `resolve.alias` mapping.
-- Do not add `compilerOptions.baseUrl`; it is unnecessary for this project and the Vite+ type-aware checker rejects it.
-- Keep strict typing. Avoid `any`, broad type assertions, and handwritten platform interfaces; when a platform type is missing, regenerate types and investigate the source of the mismatch first.
-- Prefer named exports and explicit return types at public boundaries where they improve clarity.
+Do not put MQTT packet processing or business logic in the Worker entrypoint.
 
-## Security
+### Broker
 
-- Never commit secrets, `.dev.vars`, `.env`, API keys, credentials, or real Cloudflare resource identifiers that should remain private.
-- Keep provisioning authentication centralized in middleware. Compare secrets safely and avoid logging credentials or tokens.
-- Treat tenant IDs, device IDs, MQTT client IDs, topic names, and packet contents as untrusted input.
-- Do not mark MQTT clients authenticated until real credential verification is implemented. The current broker's placeholder CONNECT behavior is not production authentication.
-- Do not imply tenant isolation, topic ACLs, QoS guarantees, retained messages, offline delivery, or MQTT conformance until those capabilities exist and are tested.
+- `BrokerDO` owns the WebSocket connections and in-memory/SQLite state for one tenant.
+- Use the Durable Object WebSocket APIs and hibernation-compatible event handlers.
+- Store connection metadata with WebSocket attachments when it must survive hibernation.
+- Keep packet encoding/decoding pure and isolated in `broker/mqtt/codec.ts`.
+- Validate packet type, flags, lengths, protocol version, and connection state before processing client input.
+- Never trust tenant IDs, client IDs, topic names, or packet contents supplied by clients.
 
-## Current implementation limits
+The current broker is a scaffold. CONNECT authentication, topic authorization/routing, subscriptions, QoS delivery, retained messages, offline queues, Last Will, and full session lifecycle must not be described as implemented until they exist and are tested.
 
-Before production use, the broker still needs real MQTT authentication and authorization, topic routing, QoS 1/2 delivery semantics, retained-message replay, offline queues, Last Will, keepalive handling, lifecycle/session handling, resource limits, and protocol conformance/integration tests. Keep README and API claims aligned with the actual implementation.
+### Persistence
 
-## Working style for coding agents
+- D1 is the source of truth for tenant/device metadata and credential hashes.
+- Drizzle schemas use SQLite types and live under `database/schema`.
+- Repository implementations live under `database/repositories`; application use cases depend on service contracts, not Drizzle queries.
+- Durable Object SQLite is for broker-local state, not a replacement for tenant/device metadata in D1.
+- KV is configured for cache/config use, but do not assume it is part of a request path until code actually uses it.
+- Generate migrations from schema changes. Never edit generated migration history to hide an incompatible schema change.
 
-1. Read the relevant source, configuration, tests, and nearby documentation before editing.
-2. Make the smallest coherent change; avoid unrelated refactors and dependency churn.
-3. Add or update tests for behavior changes, especially authentication, protocol parsing, tenant isolation, and persistence.
-4. Keep docs and examples synchronized with the implementation.
-5. Review the final diff for accidental generated files, secrets, stale comments, and misleading claims.
-6. In the final report, summarize changed files, list checks actually executed and their outcomes, and call out anything not verified.
+### HTTP API
+
+- Declare payloads and responses with Effect Schema in `api/contract.ts`.
+- Define routes with `HttpApiEndpoint` and group them with `HttpApiGroup`.
+- Implement handlers in `api/http.ts` using `HttpApiBuilder`.
+- Put authentication and other cross-cutting request concerns in reusable HTTP API middleware.
+- Keep handlers thin: decode validated input, call an application use case, and return its result.
+- Do not duplicate credential checks inside individual handlers.
+
+## Effect v4 conventions
+
+Use Effect v4 only. Do not copy Effect v3 APIs, service patterns, or examples.
+
+### Imports
+
+Use namespace imports from individual module paths. Do not use named imports from the package root.
+
+```ts
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+```
+
+Import each module from its own path. Avoid barrel imports such as `import { Effect, Layer } from "effect"` and `import { HttpApi } from "effect/http-api"`.
+
+### Services and layers
+
+Define application and infrastructure services with `Context.Service`. Put the implementation in the service's `make` option and expose its layer as a static class member.
+
+```ts
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+export class ExampleService extends Context.Service<ExampleService, {
+  readonly execute: (input: string) => Effect.Effect<void>;
+}>()("ExampleService", {
+  make: Effect.gen(function* () {
+    // Resolve dependencies here.
+    return {
+      execute: (input: string) => Effect.log(input)
+    };
+  })
+}) {
+  public static readonly layer = Layer.effect(this, this.make);
+}
+```
+
+- Do not export parallel `*Live` values for services that follow this pattern.
+- Compose dependencies with `Layer.provide` at the application composition boundary.
+- Keep service construction in `make`; do not construct infrastructure dependencies at module import time.
+- Use the actual service type and error channel. Do not widen errors to `any` or hide failures with unsafe casts.
+
+HTTP API middleware is a specialized service. Implement it with the middleware service's `of` value and expose a static layer; do not force it into the ordinary `Context.Service` pattern if its API requires a different shape.
+
+### Effects and errors
+
+- Use `Effect.gen` or `Effect.fn` for workflows that need dependency access or sequencing.
+- Keep pure transformations as ordinary functions.
+- Represent expected failures in the Effect error channel with typed errors.
+- Do not turn recoverable failures into defects with `Effect.orDie`.
+- Do not catch and discard errors. Translate errors only at a boundary where the translation adds useful domain or HTTP meaning.
+- Avoid redundant service lookups and duplicated authorization checks.
+
+### Schemas and HTTP contracts
+
+- Use Effect Schema for API payloads, responses, and typed errors.
+- Keep transport contracts in `api/contract.ts`; do not import database table definitions into the API contract.
+- Keep route names stable and group endpoints by capability.
+- Authentication middleware must establish the authenticated principal/context before protected handlers execute.
+
+## TypeScript and Cloudflare conventions
+
+- Use strict TypeScript and preserve the existing `@/*` source alias.
+- Do not edit `tsconfig.json`, Vite alias resolution, or generated Cloudflare types as part of an unrelated change.
+- Import runtime bindings from `cloudflare:workers`, for example `import { env } from "cloudflare:workers"`.
+- Generate binding types with `cf workers types`. Never add a handwritten `Env` interface or manually edit generated binding declarations.
+- Use the Cloudflare `cf` CLI for project commands; do not introduce Wrangler configuration or commands.
+- D1 is SQLite. Do not use PostgreSQL-specific schema types, drivers, or SQL.
+- Keep Cloudflare-specific APIs at infrastructure/runtime boundaries.
+
+## Security invariants
+
+- Never commit secrets, tokens, `.dev.vars`, or populated environment files.
+- Never log passwords, API keys, device secrets, bearer tokens, or raw credentials.
+- Store device credential hashes, not plaintext credentials. Return a newly generated secret only at the provisioning boundary.
+- Authenticate devices before accepting application MQTT traffic. The current placeholder CONNECT flow is not secure authentication.
+- Enforce tenant ownership and device/topic permissions server-side; never trust a tenant identifier supplied in a packet or topic.
+- Apply packet-size, connection, and resource limits before production exposure.
+
+## Change discipline
+
+1. Read the relevant implementation and tests before changing an abstraction.
+2. Make the smallest coherent change and preserve the boundaries above.
+3. Add tests for protocol parsing, authorization, tenant isolation, and persistence behavior.
+4. Keep documentation aligned with the actual code; label planned capabilities as planned.
+5. Run relevant checks and report only commands that were actually executed.
