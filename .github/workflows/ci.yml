@@ -36,4 +36,4 @@ jobs:
         run: vp test
 
       - name: Build Worker
-        run: cf build
+        run: vp run build
