@@ -1,5 +1,12 @@
 import { Schema } from "effect";
-import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiError,
+  HttpApiGroup,
+  HttpApiMiddleware,
+  HttpApiSecurity
+} from "effect/http-api";
 
 export const CreateDevicePayload = Schema.Struct({
   tenantId: Schema.String,
@@ -18,16 +25,30 @@ export const ProvisionDeviceResponse = Schema.Struct({
   tenantId: Schema.String
 });
 
-export const HealthEndpoint = HttpApiEndpoint.get("health", "/api/health", {
-  success: HealthResponse
-});
+// Authentication is part of the API contract. The implementation is supplied
+// by the server layer, and authenticated endpoints receive it automatically.
+export class ProvisioningAuth extends HttpApiMiddleware.Service<ProvisioningAuth>()(
+  "ProvisioningAuth",
+  {
+    error: HttpApiError.Unauthorized,
+    security: { token: HttpApiSecurity.bearer }
+  }
+) {}
 
-export const ProvisionDeviceEndpoint = HttpApiEndpoint.post("provision", "/api/devices", {
-  payload: CreateDevicePayload,
-  success: ProvisionDeviceResponse
-});
+export const HealthGroup = HttpApiGroup.make("system").add(
+  HttpApiEndpoint.get("health", "/api/health", {
+    success: HealthResponse
+  })
+);
+
+export const DevicesGroup = HttpApiGroup.make("devices").add(
+  HttpApiEndpoint.post("provision", "/api/devices", {
+    payload: CreateDevicePayload,
+    success: ProvisionDeviceResponse
+  })
+).middleware(ProvisioningAuth);
 
 export const Api = HttpApi.make("mqtt-workers").add(
-  HttpApiGroup.make("system").add(HealthEndpoint),
-  HttpApiGroup.make("devices").add(ProvisionDeviceEndpoint)
+  HealthGroup,
+  DevicesGroup
 );
