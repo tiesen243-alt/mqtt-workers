@@ -18,23 +18,20 @@ const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
     const provision = yield* ProvisionDevice;
     return yield* provision.execute(payload);
   }))
-);
-
-const ProvisioningLayer = ProvisionDeviceLive.pipe(
-  Layer.provide(DatabaseLive)
-);
-
-const ApiLayer = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide(AuthenticationLive),
+).pipe(
   Layer.provide([
-    SystemHandlers,
-    DeviceHandlers,
-    ProvisioningLayer,
-    HttpServer.layerServices
+    AuthenticationLive,
+    ProvisionDeviceLive.pipe(Layer.provide(DatabaseLive))
   ])
 );
 
-const api = HttpRouter.toWebHandler(ApiLayer);
+const ApiLayer = HttpApiBuilder.layer(Api).pipe(
+  Layer.provide([SystemHandlers, DeviceHandlers])
+);
+
+const { handler } = HttpRouter.toWebHandler(
+  ApiLayer.pipe(Layer.provide(HttpServer.layerServices))
+);
 
 export const apiHandler = (request: Request): Promise<Response> =>
-  api.handler(request);
+  handler(request);
