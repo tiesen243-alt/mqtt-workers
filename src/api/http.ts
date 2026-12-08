@@ -1,59 +1,43 @@
-import { env } from "cloudflare:workers";
 import { Effect, Layer } from "effect";
-import {
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse
-} from "effect/http";
+import { HttpRouter } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
 import { DatabaseLive } from "@/database/database";
-import {
-  CreateDevicePayload,
-  HealthEndpoint,
-  ProvisionDeviceEndpoint
-} from "@/api/contract";
+import { Api } from "@/api/contract";
+import { ProvisioningAuthLive } from "@/api/middleware/provisioning-auth";
 
-// The route paths and payload schemas are shared with the HttpApi contract.
-const HealthRoute = HttpRouter.add(
-  "GET",
-  HealthEndpoint.path,
-  HttpServerResponse.jsonUnsafe({ status: "ok", service: "mqtt-workers" })
+const HealthGroupLive = HttpApiBuilder.group(Api, "system", (handlers) =>
+  handlers.handle("health", () =>
+    Effect.succeed({ status: "ok" as const, service: "mqtt-workers" })
+  )
 );
 
-const ProvisionDeviceRoute = HttpRouter.add(
-  "POST",
-  ProvisionDeviceEndpoint.path,
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const expectedKey = env.PROVISIONING_API_KEY;
-
-    if (!expectedKey || request.headers.get("authorization") !== `Bearer ${expectedKey}`) {
-      return HttpServerResponse.jsonUnsafe({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const input = yield* HttpRouter.schemaJson(CreateDevicePayload);
-    const provisionDevice = yield* ProvisionDevice;
-    const result = yield* provisionDevice.execute(input);
-
-    return HttpServerResponse.jsonUnsafe(result, { status: 201 });
-  })
-);
-
-const ProvisionDeviceLayer = ProvisionDeviceLive.pipe(
+const DeviceServicesLive = ProvisionDeviceLive.pipe(
   Layer.provide(DatabaseLive)
 );
 
-const ApiLayer = Layer.mergeAll(
-  HealthRoute,
-  ProvisionDeviceRoute
+const DevicesGroupLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
+  Effect.gen(function* () {
+    const provisionDevice = yield* ProvisionDevice;
+
+    return handlers.handle("provision", ({ payload }) =>
+      provisionDevice.execute(payload)
+    );
+  })
 ).pipe(
-  Layer.provide(ProvisionDeviceLayer),
-  Layer.provide(HttpServer.layerServices)
+  Layer.provide(DeviceServicesLive)
 );
 
-// Construct once at module scope. Cloudflare bindings are available through
-// cloudflare:workers and the handler is reused across incoming requests.
+const ApiLayer = HttpApiBuilder.layer(Api).pipe(
+  Layer.provide([
+    HealthGroupLive,
+    DevicesGroupLive,
+    ProvisioningAuthLive
+  ])
+);
+
+// Build the Fetch handler once. HttpApiBuilder runs the declared auth
+// middleware before the protected endpoint handler.
 const api = HttpRouter.toWebHandler(ApiLayer);
 
 export const apiHandler = (request: Request): Promise<Response> =>
