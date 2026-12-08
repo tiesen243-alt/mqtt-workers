@@ -9,17 +9,12 @@ import {
 import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
 import { DatabaseLive } from "@/database/database";
 import {
-  Api,
   CreateDevicePayload,
   HealthEndpoint,
   ProvisionDeviceEndpoint
 } from "@/api/contract";
 
-// Keep the declarative HttpApi contract beside the concrete router. The
-// contract is the source for OpenAPI/client generation; HttpRouter owns the
-// Fetch-compatible Worker runtime.
-void Api;
-
+// The route paths and payload schemas are shared with the HttpApi contract.
 const HealthRoute = HttpRouter.add(
   "GET",
   HealthEndpoint.path,
