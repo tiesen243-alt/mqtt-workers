@@ -31,7 +31,6 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.0-rc.0",
-    "@cloudflare/workers-types": "^4.20261208.0",
     "cf": "1.0.0-rc.7",
     "drizzle-kit": "1.0.0-rc.6",
     "typescript": "^5.9.3",
