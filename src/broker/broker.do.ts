@@ -1,5 +1,4 @@
 import { DurableObject } from "cloudflare:workers";
-import type { Env } from "../platform/env";
 import { decodeConnect, decodePacket, encodePacket } from "./mqtt/codec";
 
 interface Attachment {
@@ -8,7 +7,7 @@ interface Attachment {
   authenticated: boolean;
 }
 
-export class BrokerDO extends DurableObject<Env> {
+export class BrokerDO extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket required", { status: 426 });
