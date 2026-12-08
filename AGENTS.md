@@ -24,7 +24,7 @@ vp run dev
 vp run db:generate
 ```
 
-- `vp run typecheck` generates Cloudflare binding declarations with `cf workers types`, then runs Vite+ type-aware checks only.
+- `vp run typecheck` generates Cloudflare binding declarations with `cf workers types`, then runs `vp check --no-fmt`. Do not add `--no-lint`: Vite+ runs the configured type-aware checks through its lint/check pipeline, and disabling lint also disables type checking.
 - `vp check` runs the configured format, lint, and type-check pipeline.
 - Run the narrowest relevant checks while iterating, then run the full applicable checks before reporting completion.
 - Do not claim a command, test, build, or deployment succeeded unless it was actually run and its result inspected.
