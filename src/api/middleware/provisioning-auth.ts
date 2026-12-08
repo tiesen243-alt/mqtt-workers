@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Effect, Layer, Redacted } from "effect";
-import { HttpApiError, HttpApiMiddleware } from "effect/http-api";
+import { HttpApiError } from "effect/http-api";
 import { ProvisioningAuth } from "@/api/contract";
 import { constantTimeEqual } from "@/shared/crypto";
 
