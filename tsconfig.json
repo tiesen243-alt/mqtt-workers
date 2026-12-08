@@ -9,7 +9,10 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "types": ["@cloudflare/workers-types"],
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "paths":{
+      "@/*": ["./src/*"]
+    }
   },
   "include": [
     "src/**/*.ts",
