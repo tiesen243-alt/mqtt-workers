@@ -1,9 +1,8 @@
-import { handleApi } from "./api/handler";
-import type { Env } from "./platform/env";
-export { BrokerDO } from "./broker/broker.do";
+import { apiHandler } from "@/api/http";
+export { BrokerDO } from "@/broker/broker.do";
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, _workerEnv: unknown, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/mqtt/")) {
@@ -21,8 +20,8 @@ export default {
       return exports.BrokerDO.get(id).fetch(request);
     }
 
-    if (url.pathname.startsWith("/api/")) return handleApi(request, env);
+    if (url.pathname.startsWith("/api/")) return apiHandler(request);
 
     return new Response("Not Found", { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler;
