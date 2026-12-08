@@ -14,8 +14,6 @@ const SystemHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 
 const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
   handlers.handle("provision", Effect.fn(function* ({ payload }) {
-    // The Authentication middleware has already validated the bearer token
-    // and provided this request-scoped principal.
     yield* Authenticated;
     const provision = yield* ProvisionDevice;
     return yield* provision.execute(payload);
@@ -27,10 +25,10 @@ const ProvisioningLayer = ProvisionDeviceLive.pipe(
 );
 
 const ApiLayer = HttpApiBuilder.layer(Api).pipe(
+  Layer.provide(AuthenticationLive),
   Layer.provide([
     SystemHandlers,
     DeviceHandlers,
-    AuthenticationLive,
     ProvisioningLayer,
     HttpServer.layerServices
   ])
