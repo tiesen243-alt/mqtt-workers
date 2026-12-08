@@ -1,43 +1,41 @@
 import { Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
+import { AuthenticationLive, Authenticated } from "@/api/authentication";
+import { Api } from "@/api/contract";
 import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
 import { DatabaseLive } from "@/database/database";
-import { Api } from "@/api/contract";
-import { ProvisioningAuthLive } from "@/api/middleware/provisioning-auth";
 
-const HealthGroupLive = HttpApiBuilder.group(Api, "system", (handlers) =>
+const SystemHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
   handlers.handle("health", () =>
     Effect.succeed({ status: "ok" as const, service: "mqtt-workers" })
   )
 );
 
-const DeviceServicesLive = ProvisionDeviceLive.pipe(
-  Layer.provide(DatabaseLive)
+const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
+  handlers.handle("provision", Effect.fn(function* ({ payload }) {
+    // The Authentication middleware has already validated the bearer token
+    // and provided this request-scoped principal.
+    yield* Authenticated;
+    const provision = yield* ProvisionDevice;
+    return yield* provision.execute(payload);
+  }))
 );
 
-const DevicesGroupLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
-  Effect.gen(function* () {
-    const provisionDevice = yield* ProvisionDevice;
-
-    return handlers.handle("provision", ({ payload }) =>
-      provisionDevice.execute(payload)
-    );
-  })
-).pipe(
-  Layer.provide(DeviceServicesLive)
+const ProvisioningLayer = ProvisionDeviceLive.pipe(
+  Layer.provide(DatabaseLive)
 );
 
 const ApiLayer = HttpApiBuilder.layer(Api).pipe(
   Layer.provide([
-    HealthGroupLive,
-    DevicesGroupLive,
-    ProvisioningAuthLive
+    SystemHandlers,
+    DeviceHandlers,
+    AuthenticationLive,
+    ProvisioningLayer,
+    HttpServer.layerServices
   ])
 );
 
-// Build the Fetch handler once. HttpApiBuilder runs the declared auth
-// middleware before the protected endpoint handler.
 const api = HttpRouter.toWebHandler(ApiLayer);
 
 export const apiHandler = (request: Request): Promise<Response> =>
