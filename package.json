@@ -19,7 +19,7 @@
     "format": "vp fmt",
     "lint": "vp lint",
     "test": "vp test",
-    "typecheck": "cf workers types && vp check --no-fmt --no-lint",
+    "typecheck": "cf workers types && vp check --no-fmt",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "cf d1 migrations apply REPLACE_WITH_D1_DATABASE_ID --dir drizzle --local",
     "db:migrate:remote": "cf d1 migrations apply REPLACE_WITH_D1_DATABASE_ID --dir drizzle"
