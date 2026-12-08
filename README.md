@@ -1,52 +1,33 @@
 # mqtt-workers
 
-A Cloudflare-native starter for an MQTT 3.1.1 broker over WebSocket, built around Workers and tenant-scoped Durable Objects.
+Cloudflare-native MQTT 3.1.1 over WebSocket platform scaffold using Workers, tenant-scoped Durable Objects, Effect v4, and D1.
 
-> **Status:** early-stage scaffold. The HTTP provisioning API and basic MQTT WebSocket/packet handling exist, but the broker is not production-ready. In particular, MQTT CONNECT currently accepts clients without verifying credentials. Do not connect production devices.
+> **Status:** early-stage scaffold, not production-ready. MQTT CONNECT currently accepts clients without verifying device credentials. Do not connect production devices.
 
-## Architecture
+## System architecture
 
-```text
-                         Cloudflare Worker
-                                |
-                    +-----------+-----------+
-                    |                       |
-                 /api/*                 /mqtt/:tenantId
-                    |                       |
-             Effect HTTP API          BrokerDO per tenant
-                    |                       |
-          Authentication middleware    WebSocket hibernation
-                    |                       |
-            Application use cases       MQTT packet codec
-                    |
-              Database services
-                    |
-                 D1 / SQLite
-
-Cloudflare bindings: D1, KV, Durable Objects
+```mermaid
+flowchart TD
+    Device[MQTT Device] --> Worker[Cloudflare Worker]
+    Admin[Management Client] --> Worker
+    Worker -->|/mqtt/:tenantId| Broker[BrokerDO per tenant]
+    Worker -->|/api/*| Http[Effect HTTP API]
+    Broker <-->|WebSocket| Device
+    Http --> Auth[Authentication Middleware]
+    Auth --> UseCase[Application Use Cases]
+    UseCase --> DBService[Database Service]
+    DBService --> D1[(D1 / SQLite)]
+    Broker -. configured SQLite storage .-> DOSQL[(Durable Object SQLite)]
+    KV[(KV)] -. configured, not active in request flow .- Worker
 ```
 
-The Worker entrypoint in `src/index.ts` dispatches HTTP API requests to the Effect router. MQTT WebSocket requests are forwarded to a Durable Object whose ID is derived from `tenant:${tenantId}`, giving each tenant a separate broker instance.
+### Runtime flow
 
-### Request flows
+**MQTT:** `src/index.ts` validates the WebSocket upgrade path, derives a Durable Object ID from `tenant:<tenantId>`, and forwards the request to that tenant's `BrokerDO`. The Durable Object accepts the `mqtt` WebSocket subprotocol and processes binary MQTT packets through the codec.
 
-**Device provisioning**
+Current packet handling is limited to CONNECT parsing and CONNACK, PINGREQ/PINGRESP, and DISCONNECT. CONNECT is currently marked authenticated without checking a device credential. Other packet types are rejected.
 
-1. `POST /api/devices` reaches the Effect HTTP API.
-2. The API contract applies bearer authentication middleware.
-3. The middleware compares the supplied credential with `PROVISIONING_API_KEY` and provides the authenticated context.
-4. The handler invokes the `ProvisionDevice` use case.
-5. The use case persists the device and credential hash through the D1 / Drizzle database service.
-
-The tenant must already exist in the `tenants` table.
-
-**MQTT connection**
-
-1. A client connects to `/mqtt/:tenantId` with the WebSocket subprotocol `mqtt`.
-2. The Worker forwards the request to that tenant's `BrokerDO`.
-3. The Durable Object accepts the WebSocket and processes binary MQTT frames through the codec.
-
-Current broker behavior is deliberately limited: it parses CONNECT and returns CONNACK, answers PINGREQ with PINGRESP, and handles DISCONNECT. CONNECT is currently marked authenticated without checking a device credential. Other packet types are not yet routed or delivered.
+**Management API:** requests under `/api/*` are handled by the Effect HTTP API. Endpoint schemas and middleware are declared in the contract; handlers invoke application use cases. Device provisioning uses bearer authentication against `PROVISIONING_API_KEY` and persists device metadata and a credential hash in D1. The tenant must already exist in the `tenants` table.
 
 ## Project structure
 
@@ -54,20 +35,20 @@ Current broker behavior is deliberately limited: it parses CONNECT and returns C
 src/
 ├── index.ts                         # Worker entrypoint and route dispatch
 ├── api/
-│   ├── contract.ts                  # HTTP API schemas, endpoints and groups
+│   ├── contract.ts                  # Effect HTTP API schemas and endpoints
 │   ├── authentication.ts            # Provisioning bearer middleware
-│   └── http.ts                      # HTTP handlers and Effect layer composition
+│   └── http.ts                      # HTTP handlers and layer composition
 ├── application/
 │   └── devices/
 │       └── provision-device.ts      # Device provisioning use case
 ├── broker/
-│   ├── broker.do.ts                 # Tenant-scoped Durable Object
+│   ├── broker.do.ts                 # Tenant Durable Object / WebSocket lifecycle
 │   └── mqtt/
 │       ├── codec.ts                 # MQTT packet codec
 │       └── codec.test.ts            # Codec tests
 ├── database/
 │   ├── database.ts                  # D1 / Drizzle service
-│   ├── repositories/                # Persistence adapters
+│   ├── repositories/                # Persistence services
 │   └── schema/                      # Drizzle SQLite schema
 └── shared/
     └── crypto.ts                    # Web Crypto helpers
@@ -75,19 +56,27 @@ src/
 drizzle/                              # SQL migrations
 cloudflare.config.ts                  # Worker, DO and binding declarations
 drizzle.config.ts                     # Drizzle Kit configuration
-vite.config.ts                        # Vite+ and Cloudflare plugin
-tsconfig.json                         # TypeScript settings and @/* alias
+vite.config.ts                        # Vite+ / Cloudflare plugin
+tsconfig.json                         # TypeScript and @/* alias
 ```
 
-## API and connection endpoints
+### Component responsibilities
+
+- `api`: transport contracts, middleware, HTTP handlers, and HTTP layer composition.
+- `application`: use cases and application workflows.
+- `broker`: MQTT packet codec and tenant-scoped WebSocket broker behavior.
+- `database`: D1 access, Drizzle schema, and persistence services.
+- `shared`: small reusable primitives.
+
+## API surface
 
 | Method / path | Purpose | Authentication |
 |---|---|---|
 | `GET /api/health` | Health response | None |
 | `POST /api/devices` | Provision a device | Bearer `PROVISIONING_API_KEY` |
-| `GET /mqtt/:tenantId` (WebSocket upgrade) | Connect to a tenant broker | MQTT authentication is not implemented |
+| `GET /mqtt/:tenantId` (WebSocket) | Connect to tenant broker | MQTT device auth not implemented |
 
-Provisioning request body:
+Provisioning payload:
 
 ```json
 {
@@ -96,11 +85,11 @@ Provisioning request body:
 }
 ```
 
-The response includes the generated device ID and secret. Treat the secret as a one-time credential: store it securely and do not log or expose it again.
+The response includes a generated device ID and secret. Store the secret securely; it is not returned again.
 
 ## Effect v4 conventions
 
-Use Effect v4 APIs and module-path namespace imports. Do not use Effect v3 patterns or `*Live` layer exports.
+Use namespace imports from individual module paths and the Effect v4 service/layer pattern. Do not use Effect v3 patterns or `*Live` exports.
 
 ```ts
 import * as Context from "effect/Context";
@@ -113,7 +102,6 @@ export class ExampleService extends Context.Service<
 >()("application/ExampleService", {
   make: Effect.gen(function* () {
     const dependency = yield* Dependency;
-
     return {
       execute: Effect.fn(function* () {
         return yield* dependency.run();
@@ -125,50 +113,33 @@ export class ExampleService extends Context.Service<
 }
 ```
 
-Service implementations live in `make`; the class exposes its implementation as `static readonly layer`. Compose dependencies with `Layer.provide`. For HTTP APIs, define schemas and endpoints in `api/contract.ts`, implement handlers with `HttpApiBuilder`, and keep cross-cutting authentication in HTTP API middleware.
+Implementations live in `make`; the service exposes `static readonly layer`. Compose dependencies with `Layer.provide`. HTTP API schemas/endpoints belong in `api/contract.ts`, handlers in `api/http.ts`, and cross-cutting auth in HTTP API middleware.
 
-## Persistence and Cloudflare resources
+## Data and Cloudflare resources
 
-- **D1 / SQLite:** tenant, device and device-permission metadata. Schema source: `src/database/schema`; migrations: `drizzle/`.
-- **Durable Objects:** one `BrokerDO` instance per tenant, configured with SQLite storage. The current implementation uses the Durable Object for WebSocket lifecycle and connection attachments; persistent broker sessions are not implemented yet.
-- **KV:** declared as a Worker binding for future tenant configuration/cache use; it is not currently part of request processing.
-- **Secrets/config:** `PROVISIONING_API_KEY`, `MQTT_MAX_PACKET_SIZE` and `MQTT_MAX_CLIENTS_PER_TENANT` are declared in `cloudflare.config.ts`. The MQTT limits are configuration placeholders and are not yet enforced by the broker.
+- **D1 / SQLite:** tenant, device, and device-permission metadata. Schema: `src/database/schema`; migrations: `drizzle/`.
+- **Durable Objects:** one `BrokerDO` per tenant, configured with SQLite storage. Current broker code uses WebSocket attachments for connection metadata; persistent MQTT sessions are not implemented.
+- **KV:** configured for future cache/config use; not currently used in request processing.
+- **Bindings/secrets:** declared in `cloudflare.config.ts`. `MQTT_MAX_PACKET_SIZE` and `MQTT_MAX_CLIENTS_PER_TENANT` are currently configuration values, not enforced broker limits.
 
-Cloudflare binding types are generated by `cf workers types`. Runtime bindings are imported from `cloudflare:workers`; do not maintain a handwritten `Env` interface.
+Runtime bindings are imported from `cloudflare:workers`. Generate their types with `cf workers types`; do not maintain a handwritten `Env` interface.
 
 ## Development
 
-Requirements: Bun (package manager) and Node.js version from `.node-version` (the `cf` config loader requires Node.js 22.18 or newer).
+Requirements: Bun and Node.js 22.18 or newer.
 
 ```sh
 vp install
 vp run dev
+vp check
+vp test
+vp run typecheck
+vp run build
+vp run db:generate
 ```
 
-Useful project commands:
+Use the Cloudflare `cf` CLI for Worker and D1 operations; this project does not use Wrangler. Local secrets belong in `.dev.vars`; never commit them.
 
-| Command | Description |
-|---|---|
-| `vp check` | Format, lint and type-aware checks |
-| `vp test` | Run tests |
-| `vp run typecheck` | Generate Cloudflare types, then type-check |
-| `vp run build` | Build the Worker |
-| `vp run db:generate` | Generate Drizzle migrations |
-| `vp run dev` | Start local development |
-| `vp run deploy` | Deploy the Worker |
+## Not implemented
 
-Use the Cloudflare `cf` CLI for Worker and D1 operations; this project does not use Wrangler.
-
-### Local configuration
-
-1. Authenticate the Cloudflare CLI and create the D1 database and KV namespace used by this Worker.
-2. Set the actual D1 and KV identifiers in `cloudflare.config.ts` where the scaffold placeholders are present.
-3. Set `PROVISIONING_API_KEY` in local `.dev.vars` and configure the corresponding Worker secret for remote environments.
-4. Apply the SQL migrations in `drizzle/` to the target D1 database.
-5. Insert the tenant record before provisioning devices for it.
-
-Never commit `.dev.vars`, `.env`, API keys or Cloudflare credentials.
-
-## Not implemented yet
-
-The current scaffold does not provide production MQTT authentication or authorization, topic publish/subscribe routing, QoS 1/2 delivery, retained-message replay, offline queues, Last Will, keepalive/session lifecycle management, broker resource limits or MQTT conformance coverage. These are required before production use.
+The scaffold does not yet provide device credential verification, topic publish/subscribe routing, ACL enforcement, QoS 1/2 delivery, retained messages, offline queues, Last Will, keepalive/session expiry, complete reconnect behavior, enforced broker limits, or MQTT conformance coverage. These are required before production use.
