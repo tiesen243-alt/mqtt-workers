@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
-import { AuthenticationLive, Authenticated } from "@/api/authentication";
+import { AuthenticationLive } from "@/api/authentication";
 import { Api } from "@/api/contract";
 import { ProvisionDevice, ProvisionDeviceLive } from "@/application/devices/provision-device";
 import { DatabaseLive } from "@/database/database";
@@ -14,7 +14,6 @@ const SystemHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 
 const DeviceHandlers = HttpApiBuilder.group(Api, "devices", (handlers) =>
   handlers.handle("provision", Effect.fn(function* ({ payload }) {
-    yield* Authenticated;
     const provision = yield* ProvisionDevice;
     return yield* provision.execute(payload);
   }))
